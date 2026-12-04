@@ -87,3 +87,51 @@ export function fetchRestorationProgress() {
     '/api/restoration-progress',
   )
 }
+
+// ---- 未定位续查 / 当日归档 ----
+
+export type ArchiveEligibility = {
+  ok: boolean
+  eligible: boolean
+  message: string
+  archive_note: string
+  日志编号?: string
+  发掘日期?: string
+  所属探方?: string
+  关联续查单?: string
+  保护工作可照常办理: boolean
+  unconfirmed_strata: { 暂号遗迹: string; 所属探方: string; 壁面: string; 未确认项: string }[]
+  材料补齐责任人: string[]
+  handover_no?: string
+  保护对象?: string
+}
+
+export async function fetchArchiveEligibility(journalId: number): Promise<ArchiveEligibility> {
+  return fetchJson<ArchiveEligibility>(`/api/journal-archive-eligibility/${journalId}`)
+}
+
+export async function applyJournalArchive(
+  journalId: number,
+): Promise<{ ok: boolean; message: string; entry?: EntryRow } & Partial<ArchiveEligibility>> {
+  const response = await request(`/api/journal-archive/${journalId}`, { method: 'POST' })
+  return await response.json()
+}
+
+export async function supplementStratum(
+  ticketId: number,
+  payload: { opening_stratum: string; report_code?: string; operator?: string },
+): Promise<{ ok: boolean; message: string; entry?: EntryRow }> {
+  const response = await request(`/api/followup-check/${ticketId}/supplement`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => ({}))) as { detail?: string }
+    throw new Error(detail.detail ?? '补层失败')
+  }
+  return await response.json()
+}
+
+export async function fetchFollowupTrace(ticketId: number): Promise<Record<string, any>> {
+  return fetchJson<Record<string, any>>(`/api/followup-check/${ticketId}/trace`)
+}

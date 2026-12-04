@@ -29,3 +29,9 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+
+
+class StratumSupplementPayload(BaseModel):
+    opening_stratum: str
+    report_code: str = ""
+    operator: str = ""

@@ -76,6 +76,90 @@
       </div>
     </section>
 
+    <!-- 发掘日志：当日归档资格 (daily_journal) -->
+    <section v-if="meta.key === 'daily_journal'" class="viz-section">
+      <h3>当日日记归档资格</h3>
+      <form class="followup-form" @submit.prevent="loadEligibility">
+        <label class="create-field">
+          <span>日志记录ID</span>
+          <input v-model.number="eligibilityJournalId" data-testid="eligibility-journal-id" required placeholder="填写日志记录ID" />
+        </label>
+        <button class="btn primary" data-testid="check-eligibility" type="submit">查询归档资格</button>
+        <button class="btn" data-testid="apply-archive" type="button" :disabled="archiving" @click="submitArchive">
+          {{ archiving ? '归档中…' : '办理当日归档' }}
+        </button>
+      </form>
+      <article v-if="eligibility" class="trace-panel" :class="{ 'trace-blocked': !eligibility.eligible }" data-testid="eligibility-panel">
+        <h4>{{ eligibility.日志编号 || `日志#${eligibilityJournalId}` }}：{{ eligibility.eligible ? '具备归档资格' : '暂不具备归档资格' }}</h4>
+        <p class="trace-line">{{ eligibility.message }}</p>
+        <ul class="trace-list">
+          <li>关联现场续查单：{{ eligibility.关联续查单 || '无' }}</li>
+          <li>保护工作是否照常可办：{{ eligibility.保护工作可照常办理 ? '照常办理' : '暂停' }}</li>
+          <li v-if="eligibility.archive_note">归档说明：{{ eligibility.archive_note }}</li>
+        </ul>
+        <p class="trace-line">仍未确认的层位：</p>
+        <ul v-if="eligibility.unconfirmed_strata.length" class="trace-list">
+          <li v-for="(item, idx) in eligibility.unconfirmed_strata" :key="idx">
+            {{ item.所属探方 }}·{{ item.壁面 }} 暂号{{ item.暂号遗迹 }} 的{{ item.未确认项 }}
+          </li>
+        </ul>
+        <p v-else class="trace-line">无待确认层位</p>
+        <p class="trace-line">
+          归档材料补齐责任方：{{ eligibility.材料补齐责任人.length ? eligibility.材料补齐责任人.join('、') : '无需补材料' }}
+        </p>
+      </article>
+    </section>
+
+    <!-- 未定位续查：补层与原交班号复查 (followup_check) -->
+    <section v-if="meta.key === 'followup_check'" class="viz-section">
+      <h3>补层与续查复查</h3>
+      <form class="followup-form" @submit.prevent="submitSupplement">
+        <label class="create-field">
+          <span>续查单ID</span>
+          <input v-model="supplementForm.ticketId" data-testid="supplement-ticket-id" required placeholder="填写续查单记录ID" />
+        </label>
+        <label class="create-field">
+          <span>补登开口层位</span>
+          <input v-model="supplementForm.openingStratum" data-testid="supplement-stratum" required placeholder="如：第2层下" />
+        </label>
+        <label class="create-field">
+          <span>正式报告编号（核对纪录去向）</span>
+          <input v-model="supplementForm.reportCode" data-testid="supplement-report" placeholder="如：RPT-732" />
+        </label>
+        <label class="create-field">
+          <span>补层操作人</span>
+          <input v-model="supplementForm.operator" data-testid="supplement-operator" placeholder="接班技师" />
+        </label>
+        <button class="btn primary" data-testid="submit-supplement" type="submit" :disabled="supplementLoading">
+          {{ supplementLoading ? '提交中…' : '按原交班号补层' }}
+        </button>
+        <button class="btn" data-testid="load-trace" type="button" :disabled="supplementLoading" @click="loadTrace">凭原交班号复查</button>
+      </form>
+      <article v-if="traceResult" class="trace-panel" data-testid="trace-panel">
+        <h4>原交班号 {{ traceResult.ticket.交班号 }} 复查结果</h4>
+        <p class="trace-line">
+          暂号 {{ traceResult.ticket.暂号遗迹 }}（{{ traceResult.ticket.所属探方 }}·{{ traceResult.ticket.壁面 }}），
+          当前状态：{{ traceResult.ticket.status }}
+        </p>
+        <ul class="trace-list">
+          <li>未定位起始日期：{{ traceResult.未定位期间凭据.未定位起始日期 || '—' }}</li>
+          <li>补层日期：{{ traceResult.未定位期间凭据.补层日期 || '尚未补层' }}</li>
+          <li>未定位期间原图：{{ traceResult.未定位期间凭据.未定位期间原图 || '—' }}</li>
+          <li>当班填写人：{{ traceResult.未定位期间凭据.当班填写人 || '—' }}</li>
+          <li>接班技师：{{ traceResult.未定位期间凭据.接班技师 || '—' }}</li>
+          <li>保护对象：{{ traceResult.未定位期间凭据.保护对象 || '—' }}</li>
+        </ul>
+        <p class="trace-line">同暂号遗迹分探方壁面记录：</p>
+        <ul class="trace-list">
+          <li v-for="item in traceResult.同暂号遗迹分探方壁面记录" :key="String(item.id)">
+            {{ item.所属探方 }}·{{ item.壁面 || '未标壁面' }} 开口层位：{{ item.开口层位 }}
+            <em v-if="item.是否本续查单对象">（本续查单对象）</em>
+            <em v-else>（邻方记录，不能替本壁面定层）</em>
+          </li>
+        </ul>
+      </article>
+    </section>
+
     <p class="status-legend">
       <span v-for="item in statusSummary" :key="item.status" class="legend-item">{{ item.status }}：{{ item.count }}</span>
     </p>
@@ -102,7 +186,7 @@
           <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
-            <button v-for="action in meta.actions" :key="action" class="link" type="button" :data-testid="`action-${row.id}-${action}`" @click="runAction(action, row)">{{ action }}</button>
+            <button v-for="action in meta.actions" :key="action" class="link" type="button" :data-testid="`action-${row.id}-${action}`" @click="handleRowAction(action, row)">{{ action }}</button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -135,15 +219,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import {
+  applyJournalArchive,
   createEntry,
   downloadEntries,
+  fetchArchiveEligibility,
+  fetchFollowupTrace,
   fetchRestorationProgress,
   fetchStratumProfile,
   fetchTrenchGrid,
   listEntries,
   moduleMeta,
   runAction as applyAction,
+  supplementStratum,
 } from '@/api/backend-service'
+import type { ArchiveEligibility } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -161,6 +250,14 @@ const createValues = ref<Record<string, string>>({})
 const trenchGrid = ref<any[]>([])
 const stratumProfile = ref<any[]>([])
 const restorationData = ref<any>()
+
+// 未定位续查 / 当日归档专用状态
+const eligibilityJournalId = ref<number | null>(null)
+const eligibility = ref<ArchiveEligibility | null>(null)
+const archiving = ref(false)
+const supplementLoading = ref(false)
+const supplementForm = ref({ ticketId: null as number | null, openingStratum: '', reportCode: '', operator: '' })
+const traceResult = ref<Record<string, any> | null>(null)
 
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
@@ -212,6 +309,90 @@ async function runAction(action: string, row: EntryRow) {
   } catch (error) { errorMessage.value = error instanceof Error ? error.message : '操作失败' }
 }
 
+// 行内动作路由：日志归档走资格接口，其余走通用动作接口
+async function handleRowAction(action: string, row: EntryRow) {
+  if (meta.key === 'daily_journal' && action === '申请归档') {
+    eligibilityJournalId.value = Number(row.id)
+    await loadEligibility()
+    if (eligibility.value?.eligible) {
+      await submitArchive()
+    }
+    return
+  }
+  await runAction(action, row)
+}
+
+async function loadEligibility() {
+  errorMessage.value = ''
+  eligibility.value = null
+  if (!eligibilityJournalId.value) {
+    errorMessage.value = '请填写日志记录ID'
+    return
+  }
+  try {
+    eligibility.value = await fetchArchiveEligibility(eligibilityJournalId.value)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '归档资格查询失败'
+  }
+}
+
+async function submitArchive() {
+  errorMessage.value = ''
+  if (!eligibilityJournalId.value) {
+    errorMessage.value = '请先查询归档资格'
+    return
+  }
+  archiving.value = true
+  try {
+    const result = await applyJournalArchive(eligibilityJournalId.value)
+    if (!result.ok) throw new Error(result.message)
+    eligibility.value = result as ArchiveEligibility
+    await reload()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '当日归档失败'
+  } finally {
+    archiving.value = false
+  }
+}
+
+async function submitSupplement() {
+  errorMessage.value = ''
+  traceResult.value = null
+  if (!supplementForm.value.ticketId || !supplementForm.value.openingStratum) {
+    errorMessage.value = '请填写续查单ID和补登开口层位'
+    return
+  }
+  supplementLoading.value = true
+  try {
+    const result = await supplementStratum(Number(supplementForm.value.ticketId), {
+      opening_stratum: supplementForm.value.openingStratum,
+      report_code: supplementForm.value.reportCode,
+      operator: supplementForm.value.operator,
+    })
+    if (!result.ok) throw new Error(result.message)
+    await reload()
+    await loadTrace()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '补层失败'
+  } finally {
+    supplementLoading.value = false
+  }
+}
+
+async function loadTrace() {
+  errorMessage.value = ''
+  traceResult.value = null
+  if (!supplementForm.value.ticketId) {
+    errorMessage.value = '请填写续查单ID'
+    return
+  }
+  try {
+    traceResult.value = await fetchFollowupTrace(Number(supplementForm.value.ticketId))
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '续查复查失败'
+  }
+}
+
 let requestNumber = 0
 async function reload() {
   const current = ++requestNumber
@@ -246,6 +427,10 @@ watch(() => props.moduleKey, () => {
   trenchGrid.value = []
   stratumProfile.value = []
   restorationData.value = undefined
+  eligibility.value = null
+  traceResult.value = null
+  eligibilityJournalId.value = null
+  supplementForm.value = { ticketId: null, openingStratum: '', reportCode: '', operator: '' }
   void reload()
   void loadVizData()
 })
@@ -308,4 +493,15 @@ onMounted(() => {
 .ri-type { color: #888; min-width: 60px; }
 .ri-method { color: #555; flex: 1; }
 .ri-status { font-size: 11px; color: #1976d2; }
+
+/* 未定位续查 / 归档资格面板 */
+.followup-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.followup-form .create-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #555; }
+.followup-form .create-field input { padding: 6px 8px; border: 1px solid #cfd8dc; border-radius: 6px; min-width: 160px; }
+.trace-panel { margin-top: 14px; padding: 14px 16px; background: #fff; border: 1px solid #d7dee3; border-left: 4px solid #1976d2; border-radius: 8px; }
+.trace-panel.trace-blocked { border-left-color: #e65100; background: #fff8f2; }
+.trace-panel h4 { margin: 0 0 8px; font-size: 14px; color: #263238; }
+.trace-line { margin: 6px 0; font-size: 13px; color: #37474f; }
+.trace-list { margin: 4px 0 10px; padding-left: 20px; font-size: 12.5px; color: #455a64; line-height: 1.8; }
+.trace-list em { color: #78909c; font-style: normal; }
 </style>

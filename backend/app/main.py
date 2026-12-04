@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
+from app.schemas import StratumSupplementPayload
 from app.services import service_for
 from app.store import store
 
@@ -158,6 +159,66 @@ def journal_report_export(trench_code: str = "") -> dict[str, Any]:
     if svc is None:
         raise HTTPException(status_code=500, detail="日志服务未注册")
     return svc.journal_report_export(trench_code)
+
+
+# --- 未定位续查：续查单、当日归档资格与补层复查 ---
+
+
+@app.post("/api/followup-check/{ticket_id}/supplement")
+def supplement_followup_stratum(ticket_id: int, payload: StratumSupplementPayload) -> dict[str, Any]:
+    """翌日按原交班号补登开口层位，并据正式报告核对纪录去向。"""
+    svc = service_for("followup_check")
+    if svc is None:
+        raise HTTPException(status_code=500, detail="续查服务未注册")
+    entry, message = svc.supplement_stratum(
+        ticket_id, payload.opening_stratum, payload.report_code, payload.operator)
+    if entry is None:
+        raise HTTPException(status_code=400, detail=message)
+    return {"ok": True, "message": message, "entry": entry}
+
+
+@app.get("/api/followup-check/{ticket_id}/trace")
+def followup_trace(ticket_id: int) -> dict[str, Any]:
+    """凭原交班号复查未定位时间、原图、当班填写人与正式报告去向。"""
+    svc = service_for("followup_check")
+    if svc is None:
+        raise HTTPException(status_code=500, detail="续查服务未注册")
+    result = svc.followup_trace(ticket_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("message", "查询失败"))
+    return result
+
+
+@app.get("/api/journal-archive-eligibility/{journal_id}")
+def journal_archive_eligibility(journal_id: int) -> dict[str, Any]:
+    """当日归档前评估：返回归档资格、仍未确认的层位和材料补齐责任人。"""
+    svc = service_for("daily_journal")
+    if svc is None:
+        raise HTTPException(status_code=500, detail="日志服务未注册")
+    result = svc.archive_eligibility(journal_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("message", "查询失败"))
+    return result
+
+
+@app.post("/api/journal-archive/{journal_id}")
+def apply_journal_archive(journal_id: int) -> dict[str, Any]:
+    """带未定位说明的当日日记归档；资格不足时返回待补材料与责任人。"""
+    svc = service_for("daily_journal")
+    if svc is None:
+        raise HTTPException(status_code=500, detail="日志服务未注册")
+    result = svc.archive_eligibility(journal_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("message", "查询失败"))
+    if not result.get("eligible"):
+        return {**result, "ok": False}
+    entry, message = svc.run_action(journal_id, "申请归档")
+    if entry is None:
+        return {"ok": False, **result, "message": message}
+    return {"ok": True, "message": message, "entry": entry, **{
+        key: value for key, value in result.items()
+        if key not in ("ok", "message")
+    }}
 
 
 @app.get("/api/report-aggregation/{report_id}")
